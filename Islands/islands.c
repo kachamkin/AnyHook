@@ -1,14 +1,11 @@
 /*
- * islands.c - count islands on a map.
+ * islands.c - count islands on a map typed in by the user.
  *
  * Map format: one row per line, cells are '0' (land) or '1' (water).
  * Spaces/tabs between cells are allowed ("0 1 1" and "011" both work).
  * Rows may have different lengths; missing cells are treated as water.
  * Land cells connect only North, South, West and East (no diagonals).
- *
- * Usage:
- *   islands map.txt        read the map from a file
- *   islands < map.txt      read the map from standard input
+ * An empty line (or end of input) finishes the map.
  *
  * Build:
  *   cc -std=c99 -Wall -Wextra -O2 -o islands islands.c
@@ -31,20 +28,44 @@ static void *xrealloc(void *p, size_t n)
 {
     void *q = realloc(p, n ? n : 1);
     if (!q) {
-        fprintf(stderr, "error: out of memory\n");
+        fprintf(stderr, "Error: out of memory.\n");
         exit(EXIT_FAILURE);
     }
     return q;
 }
 
-/* Reads one line of any length; returns NULL at EOF. Caller frees. */
-static char *read_line(FILE *in)
+static void print_instructions(void)
+{
+    printf("=== Island Counter ===\n"
+           "\n"
+           "Type the map one row per line:\n"
+           "  0 = land\n"
+           "  1 = water\n"
+           "Cells may be separated by spaces (\"0 1 1\") or not (\"011\").\n"
+           "Land cells belong to the same island only if they touch\n"
+           "North, South, West or East - diagonal contact does not count.\n"
+           "Press Enter on an empty line when the map is complete.\n"
+           "\n"
+           "Example:\n"
+           "  0 0 1 1 1\n"
+           "  0 1 1 0 1\n"
+           "  1 1 0 0 1\n"
+           "  0 1 1 1 1\n"
+           "  1 0 1 0 0\n"
+           "  (this map has 5 islands)\n"
+           "\n"
+           "Enter your map:\n");
+    fflush(stdout);
+}
+
+/* Reads one line of any length from stdin; returns NULL at EOF. Caller frees. */
+static char *read_line(void)
 {
     size_t cap = 128, len = 0;
     char *buf = xrealloc(NULL, cap);
     int c;
 
-    while ((c = fgetc(in)) != EOF && c != '\n') {
+    while ((c = getchar()) != EOF && c != '\n') {
         if (len + 1 >= cap) {
             cap *= 2;
             buf = xrealloc(buf, cap);
@@ -59,35 +80,42 @@ static char *read_line(FILE *in)
     return buf;
 }
 
-/* Parses the map. Returns 0 on success, -1 on invalid input. */
-static int read_map(FILE *in, Map *map)
+/*
+ * Reads the map from stdin until an empty line or end of input.
+ * A row with an invalid character is rejected and the user is asked
+ * to type it again. Rows already entered are kept.
+ */
+static void read_map(Map *map)
 {
     char  **rows = NULL;
     size_t *lens = NULL;
     size_t  nrows = 0, cap = 0, maxcols = 0;
     char   *line;
-    int     ok = 1;
 
-    while (ok && (line = read_line(in)) != NULL) {
+    while ((line = read_line()) != NULL) {
         size_t n = 0;
+        int    blank = 1, bad = 0;
+
         for (size_t i = 0; line[i]; i++) {
             char ch = line[i];
             if (ch == LAND || ch == WATER) {
                 line[n++] = ch;              /* compact in place */
+                blank = 0;
             } else if (ch != ' ' && ch != '\t' && ch != '\r') {
-                fprintf(stderr, "error: invalid character '%c' on line %zu\n",
-                        ch, nrows + 1);
-                ok = 0;
+                printf("Invalid character '%c' - use only 0 and 1. "
+                       "Please re-enter row %zu:\n", ch, nrows + 1);
+                fflush(stdout);
+                bad = 1;
                 break;
             }
         }
-        if (!ok) {
-            free(line);
-            break;
-        }
-        if (n == 0) {                        /* skip blank lines */
+        if (bad) {
             free(line);
             continue;
+        }
+        if (blank) {                         /* empty line ends the map */
+            free(line);
+            break;
         }
         if (nrows == cap) {
             cap = cap ? cap * 2 : 16;
@@ -101,20 +129,16 @@ static int read_map(FILE *in, Map *map)
         nrows++;
     }
 
-    if (ok) {
-        map->rows  = nrows;
-        map->cols  = maxcols;
-        map->cells = xrealloc(NULL, nrows * maxcols);
-        memset(map->cells, WATER, nrows * maxcols);   /* pad short rows */
-        for (size_t r = 0; r < nrows; r++)
-            memcpy(map->cells + r * maxcols, rows[r], lens[r]);
-    }
-
-    for (size_t r = 0; r < nrows; r++)
+    map->rows  = nrows;
+    map->cols  = maxcols;
+    map->cells = xrealloc(NULL, nrows * maxcols);
+    memset(map->cells, WATER, nrows * maxcols);       /* pad short rows */
+    for (size_t r = 0; r < nrows; r++) {
+        memcpy(map->cells + r * maxcols, rows[r], lens[r]);
         free(rows[r]);
+    }
     free(rows);
     free(lens);
-    return ok ? 0 : -1;
 }
 
 /*
@@ -159,30 +183,22 @@ static size_t count_islands(Map *map)
     return count;
 }
 
-int main(int argc, char **argv)
+int main(void)
 {
-    FILE *in = stdin;
     Map map = {0};
 
-    if (argc > 2) {
-        fprintf(stderr, "usage: %s [map-file]\n", argv[0]);
-        return EXIT_FAILURE;
-    }
-    if (argc == 2 && strcmp(argv[1], "-") != 0) {
-        in = fopen(argv[1], "r");
-        if (!in) {
-            perror(argv[1]);
-            return EXIT_FAILURE;
-        }
+    print_instructions();
+    read_map(&map);
+
+    if (map.rows == 0) {
+        printf("The map is empty - there are no islands.\n");
+    } else {
+        size_t rows = map.rows, cols = map.cols;
+        size_t n = count_islands(&map);
+        printf("Map size: %zu x %zu\n", rows, cols);
+        printf("Number of islands: %zu\n", n);
     }
 
-    int rc = read_map(in, &map);
-    if (in != stdin)
-        fclose(in);
-    if (rc != 0)
-        return EXIT_FAILURE;
-
-    printf("%zu\n", count_islands(&map));
     free(map.cells);
     return EXIT_SUCCESS;
 }
