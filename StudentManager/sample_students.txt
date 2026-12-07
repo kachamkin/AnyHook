@@ -1,0 +1,7 @@
+# name;age;group;average
+Ivan Petrov;19;101;4.50
+Anna Smirnova;20;102;4.85
+Oleg Ivanov;18;101;3.90
+Maria Kuznetsova;21;103;4.20
+Dmitry Sokolov;19;102;3.75
+bad line here
